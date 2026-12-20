@@ -24,6 +24,8 @@ struct NativeBrowserPage: View {
     var announce: @MainActor (String) -> Void = { _ in }
     /// A Mac file read that lasts past the skeleton delay shows its loading card (a fast one never flashes).
     @State private var showsReading = false
+    /// "Mac is offline" waits the shared quiet bound: a Mac that comes back within it shows only "Opening…".
+    @State private var offlineGate = QuietStatusGate()
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -31,7 +33,9 @@ struct NativeBrowserPage: View {
                 .browserPageSideInsets(insets)
                 .accessibilityIdentifier("browser.native")
             HeldBrowserFrame(model: model, insets: insets)
-            if let problem = model.problem {
+            if let problem = model.problem, problem.macFile == .offline, !offlineGate.isShown {
+                card(.loading(file: problem.url, macName: macName, canMirror: canMirror), isLoading: true)
+            } else if let problem = model.problem {
                 card(NativeBrowserProblemCopy(problem, macName: macName, canMirror: canMirror))
             } else if let file = model.readingMacFile, showsReading {
                 card(.loading(file: file, macName: macName, canMirror: canMirror), isLoading: true)
@@ -51,6 +55,18 @@ struct NativeBrowserPage: View {
                 .accessibilityHint(Text("This page is open on this \(CmuxMobileDevice.name). Shows \(macName)'s page instead."))
                 .accessibilityIdentifier("browser.mirror")
             }
+        }
+        // A Mac file the phone couldn't read is read again by itself while the card shows, backing off:
+        // it opens when the file is back, the Mac wakes or cmux may read it (no Try Again to tap).
+        .task(id: model.problem.map { "\($0.url.absoluteString)#\(model.macFileFailures)" }) {
+            guard let problem = model.problem, problem.macFile != nil else { return }
+            do { try await Task.sleep(for: Self.autoRetryDelay(after: model.macFileFailures)) } catch { return }
+            guard model.problem == problem else { return }
+            model.retryMacFile()
+        }
+        // The card's own retries keep it up, so the gate keeps the first instant the Mac was offline.
+        .onChange(of: model.problem?.macFile == .offline, initial: true) { _, offline in
+            offlineGate.update(down: offline)
         }
         .task(id: model.readingMacFile) {
             showsReading = false
@@ -82,6 +98,12 @@ struct NativeBrowserPage: View {
             model.signInNotice = nil
             announce(notice)
         }
+    }
+
+    /// The wait before a Mac file's card reads the file again: 2 s, doubling to a minute, ±20%.
+    static func autoRetryDelay(after failures: Int) -> Duration {
+        let base = min(60, 2 * pow(2, Double(max(0, failures - 1))))
+        return .milliseconds(Int(base * Double.random(in: 0.8...1.2) * 1000))
     }
 
     /// The card over the page: why it is empty, or that the Mac's file is on its way.
@@ -206,7 +228,7 @@ struct NativeBrowserProblem: View {
                     .padding(.top, copy.primary == nil ? 20 : 8)
             }
             if mirrorFailed {
-                Text("Couldn't reach the Mac to mirror this tab.")
+                Text("Couldn't mirror this tab right now.")
                     .font(theme.type.meta)
                     .foregroundStyle(theme.colors.dangerText)
                     .multilineTextAlignment(.center)

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// What a browser tab's card on this iPhone says and offers, from why the page is empty: its
 /// symbol, a short title that says what happened, one sentence that says where (the Mac named
-/// once), and the action that helps most first. A pure function of the problem, so each
+/// once), and the action that helps most first. A Mac file's card asks nothing to retry: the page
+/// reads the file again by itself while the card shows (`NativeBrowserPage.autoRetryDelay`). A pure function of the problem, so each
 /// reason's words are checked in tests (`NativeBrowserProblemCopyTests`).
 @MainActor
 struct NativeBrowserProblemCopy: Equatable {
@@ -19,6 +20,7 @@ struct NativeBrowserProblemCopy: Equatable {
 
         var title: LocalizedStringKey {
             switch self {
+            // retry-prompt-ok: only a page of the web (a dev server the person starts, a network that comes back); a Mac file's card retries by itself
             case .retry: "Try Again"
             case .mirror: "Mirror from Mac"
             }
@@ -75,27 +77,27 @@ struct NativeBrowserProblemCopy: Equatable {
         switch failure {
         case .missing:
             ("doc.questionmark", String(localized: "File not found"),
-             String(localized: "\(file) was moved, renamed or deleted on \(macName)."), [.retry, .mirror])
+             String(localized: "\(file) was moved, renamed or deleted on \(macName). It opens here if it comes back."), [.mirror])
         case .unreadable:
             ("lock.doc", String(localized: "cmux can't open this file"),
              String(localized: "cmux on \(macName) doesn't have permission to read \(file). Mirror the Mac's tab, or give cmux Full Disk Access on the Mac."),
-             [.mirror, .retry])
+             [.mirror])
         case .offline:
-            // Nothing to mirror without the Mac.
+            // Nothing to mirror without the Mac; shown only past the shared quiet bound (`NativeBrowserPage`).
             ("moon.zzz", String(localized: "Mac is offline"),
-             String(localized: "\(macName) isn't connected. Wake it and open cmux, then try again."), [.retry])
+             String(localized: "Wake \(macName) and open cmux. \(file) opens here when it's back."), [])
         case .macOutdated:
             ("arrow.down.circle", String(localized: "Update cmux on the Mac"),
              String(localized: "\(macName) can't send files to this \(CmuxMobileDevice.name) yet. Mirror its tab for now."), [.mirror])
         case .stalled:
             ("hourglass", String(localized: "The Mac stopped responding"),
-             String(localized: "\(macName) stopped sending \(file). Check that it's awake, then try again."), [.retry, .mirror])
+             String(localized: "\(macName) stopped sending \(file). It opens here once the Mac answers."), [.mirror])
         case .notText:
             ("doc.text", String(localized: "Can't show this file here"),
              String(localized: "\(file) is too large or isn't text. Mirror the Mac's tab to see it."), [.mirror])
         case .other(let said):
             ("exclamationmark.triangle", String(localized: "Couldn't open this file"),
-             said.isEmpty ? String(localized: "Something went wrong reading \(file) from \(macName).") : said, [.retry, .mirror])
+             said.isEmpty ? String(localized: "Something went wrong reading \(file) from \(macName).") : said, [.mirror])
         }
     }
 }

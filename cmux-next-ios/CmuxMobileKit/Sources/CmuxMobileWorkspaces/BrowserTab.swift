@@ -126,6 +126,8 @@ public final class BrowserTabModel: BrowserTabState {
 
     /// A Mac file this page is reading over the link now (its card says so while it waits).
     public private(set) var readingMacFile: URL?
+    /// Failed reads of this Mac file in a row: the card's own retry backs off by it.
+    public private(set) var macFileFailures = 0
     /// The last Mirror from Mac tap found no link to the Mac: the card says so under its buttons.
     public var mirrorFailed = false
 
@@ -200,21 +202,28 @@ public final class BrowserTabModel: BrowserTabState {
 
     /// An HTML file on the Mac: its bytes come over the link and load here as a page
     /// (relative images and scripts beside it stay on the Mac; a self-contained report shows whole).
-    private func loadMacFile(_ target: URL, read: @escaping @MainActor (URL) async throws -> String) {
-        problem = nil
+    /// `quietly`: the card's own retry of a file it couldn't read: the card stays up (no blank page,
+    /// no progress) until the read answers, and a failure only updates it.
+    private func loadMacFile(_ target: URL, read: @escaping @MainActor (URL) async throws -> String, quietly: Bool = false) {
+        if problem?.url != target { macFileFailures = 0 }
         mirrorFailed = false
         macFile = target
-        readingMacFile = target
-        url = target
-        urlChanged?(target)
-        isLoading = true
-        progress = 0.1
+        if !quietly {
+            problem = nil
+            readingMacFile = target
+            url = target
+            urlChanged?(target)
+            isLoading = true
+            progress = 0.1
+        }
         // task-owner: this tab's one Mac file read; the next load cancels it
         macFileRead = Task { [weak self] in
             do {
                 let html = try await read(target)
                 guard let self, !Task.isCancelled, self.macFile == target else { return }
                 self.readingMacFile = nil
+                self.macFileFailures = 0
+                self.problem = nil
                 self.webView.loadHTMLString(html, baseURL: nil)
             } catch {
                 // This load moved on (a newer load, the tab closed): nothing to say.
@@ -227,10 +236,18 @@ public final class BrowserTabModel: BrowserTabState {
         }
     }
 
+    /// Reads the Mac file of the card on screen again, keeping the card up while it waits.
+    func retryMacFile() {
+        guard let problem, problem.macFile != nil, let read = readMacHTML else { return }
+        macFileRead?.cancel()
+        loadMacFile(problem.url, read: read, quietly: true)
+    }
+
     /// A Mac file the phone couldn't read: the card says why in its own words.
     func refuseMacFile(_ target: URL, _ failure: MacFileFailure) {
         url = target
         if cantLoadHere?() == true { return }
+        macFileFailures += 1
         problem = Problem(url: target, isMacOnly: true, isPrivateNetwork: false, message: "", macFile: failure)
     }
 
