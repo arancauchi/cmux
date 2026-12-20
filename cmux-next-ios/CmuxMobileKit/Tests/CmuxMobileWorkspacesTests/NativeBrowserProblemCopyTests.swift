@@ -92,14 +92,16 @@ struct NativeBrowserProblemCopyTests {
         model.load(file)
         for _ in 0..<400 where model.problem == nil { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(model.macFileFailures == 1)
+        model.mirrorFailed = true
         model.retryMacFile()
         #expect(model.problem?.macFile == .offline && model.readingMacFile == nil, "the card stays up while it reads")
         for _ in 0..<400 where model.macFileFailures < 2 { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(model.macFileFailures == 2)
+        #expect(model.mirrorFailed, "the card's own retry keeps what the person's Mirror tap said")
         fails = false
         model.retryMacFile()
         for _ in 0..<400 where model.problem != nil { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(model.problem == nil && model.macFileFailures == 0)
+        #expect(model.problem == nil && model.macFileFailures == 0 && !model.mirrorFailed)
     }
 
     @Test func errorsClassify() {

@@ -206,9 +206,10 @@ public final class BrowserTabModel: BrowserTabState {
     /// no progress) until the read answers, and a failure only updates it.
     private func loadMacFile(_ target: URL, read: @escaping @MainActor (URL) async throws -> String, quietly: Bool = false) {
         if problem?.url != target { macFileFailures = 0 }
-        mirrorFailed = false
         macFile = target
         if !quietly {
+            // The card's own retries keep what the person's last Mirror tap said; their own load clears it.
+            mirrorFailed = false
             problem = nil
             readingMacFile = target
             url = target
@@ -223,6 +224,7 @@ public final class BrowserTabModel: BrowserTabState {
                 guard let self, !Task.isCancelled, self.macFile == target else { return }
                 self.readingMacFile = nil
                 self.macFileFailures = 0
+                self.mirrorFailed = false
                 self.problem = nil
                 self.webView.loadHTMLString(html, baseURL: nil)
             } catch {
