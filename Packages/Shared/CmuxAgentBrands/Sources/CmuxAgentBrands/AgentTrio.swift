@@ -1,6 +1,6 @@
-import CoreGraphics
+public import CoreGraphics
 import CoreText
-import Foundation
+public import Foundation
 
 /// The New Agent Chat buttons' mark: the person's up to three most used agents as app-icon tiles on a
 /// very slightly curved arc, overlapping like a fan (Aziz 2026-12-18 picked this, look R, after the
@@ -259,7 +259,7 @@ public struct AgentTrio: Equatable, Sendable {
 }
 
 #if canImport(SwiftUI)
-import SwiftUI
+public import SwiftUI
 
 /// The New Agent Chat mark (``AgentTrio``) as a view: `agents` most used first, each tile
 /// `size` across. Its frame is ``AgentTrio/boxSize(size:)``.
@@ -289,7 +289,7 @@ public struct AgentTrioMark: View {
 #endif
 
 #if canImport(UIKit)
-import UIKit
+public import UIKit
 
 public extension AgentTrio {
     /// The trio for a UIKit view, with light and dark variants in one image asset, so it follows
