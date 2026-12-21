@@ -216,6 +216,7 @@ public final class TranscriptDocument {
         var timed = context(for: block)
         timed.now = clock()
         let laid = presenter.layout(block, item: item, context: timed)
+        Self.noteFit(laid)
         stats.syncLayouts += 1
         stats.syncLayoutMs += (CFAbsoluteTimeGetCurrent() - started) * 1000
         cache[index] = laid
@@ -286,6 +287,7 @@ public final class TranscriptDocument {
                           Self.same(self.blocks[index], originals[offset]),
                           (self.revisions[self.blocks[index].item] ?? 0) == revisionsAtStart[offset] else { continue }
                     self.cache[index] = laid
+                    Self.noteFit(laid)
                     self.exact[index] = true
                     self.stats.backgroundLayouts += 1
                     landed.append((index, self.heights.set(index, Double(laid.height))))
