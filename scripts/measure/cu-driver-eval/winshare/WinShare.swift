@@ -159,9 +159,9 @@ final class Pane: NSView, NSTextInputClient {
 }
 
 // MARK: commands
-final class Host: NSObject, NSApplicationDelegate {
+final class Host: NSObject, @unchecked Sendable {
     var w: NSWindow!, pane: Pane!; let cap = Capture(), glass = Capture(), watch = Watch(); var layerHost: CALayer?
-    func applicationDidFinishLaunching(_ note: Notification) {
+    @MainActor func launch() {
         w = NSWindow(contentRect: NSRect(x: 900, y: 420, width: 720, height: 560), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false); w.title = "Host (stand-in for cmux)"; w.isReleasedWhenClosed = false
         let c = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560)); c.wantsLayer = true; c.layer!.backgroundColor = NSColor(white: 0.13, alpha: 1).cgColor; w.contentView = c
         let t = NSTextField(labelWithString: "  tab: another app's window, live   "); t.frame = NSRect(x: 20, y: 530, width: 400, height: 20); t.textColor = .white; c.addSubview(t)
@@ -198,6 +198,7 @@ final class Host: NSObject, NSApplicationDelegate {
         case "stats": usleep(1000); return s(d, "of") == "glass" ? glass.stats() : cap.stats()
         case "reset": cap.reset(); glass.reset(); return [:]
         case "snap": return ["ok": (s(d, "of") == "glass" ? glass : cap).png(s(d, "path"))]
+        case "front": let r = AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, true as CFTypeRef); usleep(200000); return ["err": r.rawValue, "front": watch.front()]
         case "prime": return ["ok": prime(win, b(d, "on"))]
         case "input": let i = Injector(pid, win, s(d, "m", "stamped")); let pr = b(d, "primed"); if pr { _ = prime(win, true); usleep(60000) }; let t = now(); let fl = CGEventFlags(rawValue: UInt64(n(d, "flags")))
             switch s(d, "kind") { case "click": i.click(at, count: Int(n(d, "count", 1))); case "rclick": i.click(at, right: true); case "drag": i.drag(at, to); case "swipe": i.swipe(at); case "wheel": i.wheel(at, lines: Int32(n(d, "lines", -5))); case "pinch": i.pinch(at)
@@ -231,7 +232,7 @@ final class Host: NSObject, NSApplicationDelegate {
     func serve() {
         let path = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "/tmp/winshare.sock"; unlink(path); let fd = socket(AF_UNIX, SOCK_STREAM, 0); var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX)
         _ = withUnsafeMutablePointer(to: &a.sun_path) { p in path.withCString { strcpy(UnsafeMutableRawPointer(p).assumingMemoryBound(to: CChar.self), $0) } }
-        _ = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }; chmod(path, 0o600); listen(fd, 4)
+        _ = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }; chmod(path, 0o600); listen(fd, 4)
         while true { let c = accept(fd, nil, nil); if c < 0 { continue }; let f = FileHandle(fileDescriptor: c, closeOnDealloc: true); var buf = Data()
             while true { let x = f.availableData; if x.isEmpty { break }; buf.append(x); while let i = buf.firstIndex(of: 10) { let line = buf[buf.startIndex..<i]; buf.removeSubrange(buf.startIndex...i)
                 let d = (try? JSONSerialization.jsonObject(with: line)) as? J ?? [:]; let done = DispatchSemaphore(value: 0); var r: J = [:]
@@ -239,4 +240,5 @@ final class Host: NSObject, NSApplicationDelegate {
                 f.write((try! JSONSerialization.data(withJSONObject: r)) + Data([10])) } } }
     }
 }
-let app = NSApplication.shared; let h = Host(); app.delegate = h; app.setActivationPolicy(.regular); app.run()
+final class Boot: NSObject, NSApplicationDelegate { let h = Host(); func applicationDidFinishLaunching(_ n: Notification) { h.launch() } }
+let app = NSApplication.shared; let boot = Boot(); app.delegate = boot; app.setActivationPolicy(.regular); app.run()

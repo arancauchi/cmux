@@ -61,7 +61,7 @@ def chrome(anim=False): return App("chrome", [BIN + "/Google Chrome.app/Contents
 def safari(anim=False): return App("safari", ["open", "-g", "-a", "Safari", url("safari", anim)], web=1, proc="Safari")
 def sui(): return App("sui", [BIN + "/TargetSUI", "--log", "/tmp/sui.log"], logfile="/tmp/sui.log")
 MAKE = {"kit": kit, "sui": sui, "electron": electron, "safari": safari, "chrome": chrome}
-def cover(): c = kit("cover", "--cover", "1", "--front", "1"); time.sleep(1); return c
+def cover(): c = kit("cover", "--cover", "1", "--front", "1"); time.sleep(1); say("cover front", H("front", pid=c.pid), c.pid); return c
 def shot(name): subprocess.run(["screencapture", "-x", "-t", "jpg", OUT + "/" + name + ".jpg"], timeout=20)
 def cpu():
     o = subprocess.run(["ps", "-axo", "pid=,time=,rss=,comm="], stdout=subprocess.PIPE, universal_newlines=True).stdout; r = {}
@@ -130,7 +130,7 @@ def control():
         time.sleep(1.5); o = out[name] = {}
         for place in ["covered"] + (["parked"] if VD else []):
             if place == "parked": H("ax", op="move", pid=t.pid, window=t.win, x2=VD[0] + 40, y2=VD[1] + 60); time.sleep(1)
-            subprocess.run([BIN + "/WinShareFront", str(C.pid)]); time.sleep(.6)
+            H("front", pid=C.pid); time.sleep(.6)
             if name == "kit-nofirst" : arms = [("stamped", False), ("stamped", True)]
             else: arms = [("under", False), ("stamped", False), ("stamped", True)] + ([("sl", False)] if place == "covered" and name in ("electron", "safari", "chrome") else [])
             for m, pr in arms:
@@ -150,7 +150,7 @@ def control():
                                 if not menus(t): break
                                 H("input", kind="key", code=53, pid=t.pid, window=t.win, m="plain"); time.sleep(.3)
                             if menus(t): r["menuStuck"] = True; H("input", kind="click", m="under", **t.at(300, 400)); time.sleep(.3)
-                        if ce or w["frontChanges"] or w["raisedSamples"]: subprocess.run([BIN + "/WinShareFront", str(C.pid)]); time.sleep(.35)
+                        if ce or w["frontChanges"] or w["raisedSamples"]: H("front", pid=C.pid); time.sleep(.35)
                     except Exception as x: row[g] = {"ok": False, "error": repr(x)}
                 say(name, key, " ".join(("+" if v.get("clean") else "~" if v.get("ok") else "-") + k.split()[0] for k, v in row.items())); save()
             ax = o[place + "/ax"] = {}
@@ -160,7 +160,7 @@ def control():
                     for _ in range(2): H("input", kind="key", code=53, pid=t.pid, window=t.win, m="plain"); time.sleep(.25)
                 except Exception as x: ax[g] = {"error": repr(x)}
             say(name, place, "ax", {k: v.get("ok") for k, v in ax.items()})
-        t.kill(); save(); subprocess.run([BIN + "/WinShareFront", str(C.pid)])
+        t.kill(); save(); H("front", pid=C.pid)
     # minimised and hidden: keys and clicks
     t = kit(); o = out["kit"]
     for lab, op in (("minimized", "minimize"), ("hidden", "hide")):
@@ -221,7 +221,7 @@ def overlay():
         except Exception as x: o["error"] = repr(x); continue
         time.sleep(1.2)
         for place in ["behind"] + (["parked"] if VD else []):
-            H("ax", op="move", pid=t.pid, window=t.win, x2=(VD[0] + 40 if place == "parked" else 960), y2=(VD[1] + 60 if place == "parked" else 160)); time.sleep(.6); H("attach", pid=t.pid, window=t.win); f = H("forward", on=True, front=True, clear=True, m="stamped", primed=False); time.sleep(.8); f = H("forward", on=True, m="stamped"); px, py, pw, ph = f["pane"]; w = [x for x in H("windows", pid=t.pid)["windows"] if x["id"] == t.win][0]
+            H("ax", op="move", pid=t.pid, window=t.win, x2=(VD[0] + 40 if place == "parked" else 960), y2=(VD[1] + 60 if place == "parked" else 160)); time.sleep(.6); H("attach", pid=t.pid, window=t.win); f = H("forward", on=True, front=True, clear=True, m="stamped", primed=False); H("front", pid=H.p.pid); time.sleep(.8); f = H("forward", on=True, m="stamped"); px, py, pw, ph = f["pane"]; w = [x for x in H("windows", pid=t.pid)["windows"] if x["id"] == t.win][0]
             hw = f["win"]; S = lambda x, y: (px + x * pw / w["w"], py + (y + t.tb) * ph / w["h"]); hb = [x for x in H("windows")["windows"] if x["id"] == hw][0]; hid = lambda kind, x, y, **k: H("input", kind=kind, m="hid", pid=0, window=hw, x=S(x, y)[0] - hb["x"], y=S(x, y)[1] - hb["y"], **k)
             if name in ("kit", "electron"): rec = subprocess.Popen(["screencapture", "-v", "-V", "14", "-x", OUT + "/overlay-%s-%s.mov" % (name, place)]); time.sleep(1.5)
             row = o[place] = {}
@@ -241,7 +241,7 @@ def real():
         if app == "TextEdit": H("input", kind="click", pid=w["pid"], window=w["id"], x=60, y=80, m="stamped"); time.sleep(.3); H("input", kind="type", text="typed from the pane", pid=w["pid"], window=w["id"], x=0, y=0, m="stamped")
         else:
             for ch, cd in (("7", 26), ("+", 24), ("8", 28), ("=", 24)): H("input", kind="key", code=cd, text=ch, flags=(0x20000 if ch == "+" else 0), pid=w["pid"], window=w["id"], m="stamped"); time.sleep(.2)
-        time.sleep(.6); o["watch"] = H("watch", on=False); o["person"] = [x["e"] for x in C.new()]; H("snap", path=OUT + "/real-%s.png" % app); H("detach"); say("real", app, json.dumps(o)); subprocess.run([BIN + "/WinShareFront", str(C.pid)]); time.sleep(.4)
+        time.sleep(.6); o["watch"] = H("watch", on=False); o["person"] = [x["e"] for x in C.new()]; H("snap", path=OUT + "/real-%s.png" % app); H("detach"); say("real", app, json.dumps(o)); H("front", pid=C.pid); time.sleep(.4)
     C.kill(); subprocess.run(["pkill", "-x", "TextEdit"]); subprocess.run(["pkill", "-x", "Calculator"])
 # ---- b: another login session over loopback Screen Sharing
 def session():
