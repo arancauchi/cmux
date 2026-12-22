@@ -72,7 +72,7 @@
 # tier: the no-model tiers still run, and vm.json keeps the route's reason as "blocked" (exit 4).
 set -uo pipefail
 started_at=$(date +%s)
-base_url="" suite=probe reps=3 drivers="cmux-cua,cua-driver-0.38.0" bench=preflight condition=background tasks="" waive=""
+base_url="" suite=probe sections="" reps=3 drivers="cmux-cua,cua-driver-0.38.0" bench=preflight condition=background tasks="" waive=""
 arms="" harness="" arena_tasks="" cu_fast="" cu_rewrite="" chief_desktop="" cu_cli="" budget_s=7200
 for arg in "$@"; do
   case "$arg" in
@@ -93,10 +93,11 @@ for arg in "$@"; do
     cu_cli=*) cu_cli="${arg#cu_cli=}" ;;
     budget_s=*) budget_s="${arg#budget_s=}" ;;
     hold_s=*) hold_s="${arg#hold_s=}" ;;
+    sections=*) sections="${arg#sections=}" ;;
     *) echo "cu-driver-bench.sh: unknown argument $arg" >&2; exit 2 ;;
   esac
 done
-[[ "$suite" == probe || "$suite" == input-ab || "$suite" == route || "$suite" == bench-v2 || "$suite" == arena || "$suite" == latency || "$suite" == cueval || "$suite" == pull ]] || { echo "cu-driver-bench.sh: suite= is probe, input-ab, route, bench-v2, arena, latency, cueval or pull" >&2; exit 2; }
+[[ "$suite" == winshare || "$suite" == winshare-build || "$suite" == probe || "$suite" == input-ab || "$suite" == route || "$suite" == bench-v2 || "$suite" == arena || "$suite" == latency || "$suite" == cueval || "$suite" == pull ]] || { echo "cu-driver-bench.sh: suite= is probe, input-ab, route, bench-v2, arena, latency, cueval or pull" >&2; exit 2; }
 [[ "$arms" =~ ^[a-z0-9.,-]*$ && "$arena_tasks" =~ ^[a-z0-9,-]*$ && "$harness" =~ ^[a-z0-9.,:-]*$ ]] || { echo "cu-driver-bench.sh: arms=, arena_tasks= and harness= are comma lists" >&2; exit 2; }
 for sha in "$cu_fast" "$cu_rewrite" "$chief_desktop" "$cu_cli"; do [[ -z "$sha" || "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "cu-driver-bench.sh: an engine commit is a full sha" >&2; exit 2; }; done
 [[ -z "$cu_cli" || "$suite" == cueval ]] || { echo "cu-driver-bench.sh: cu_cli= is for suite=cueval" >&2; exit 2; }
@@ -143,7 +144,7 @@ EOF
   cat "$out/vm.json"
   tar -czf "$root/artifacts/cu-driver-bench.tgz" -C "$root/artifacts" cu-driver-bench
   # input-ab's artifact is cu-driver-eval.tgz; a run stopped before the A/B still leaves one.
-  if [[ ( "$suite" == input-ab || "$suite" == bench-v2 || "$suite" == arena || "$suite" == latency || "$suite" == cueval ) && ! -d "$root/artifacts/cu-driver-eval" ]]; then
+  if [[ ( "$suite" == input-ab || "$suite" == bench-v2 || "$suite" == arena || "$suite" == latency || "$suite" == cueval || "$suite" == winshare ) && ! -d "$root/artifacts/cu-driver-eval" ]]; then
     mkdir -p "$root/artifacts/cu-driver-eval"
     cp "$out/vm.json" "$root/artifacts/cu-driver-eval/"
     [[ -f "$out/start.log" ]] && cp "$out/start.log" "$root/artifacts/cu-driver-eval/" # the blocked reason names it
@@ -181,6 +182,15 @@ if [[ "$suite" == arena || "$suite" == latency || -n "$cu_cli" ]]; then
   [[ ",$arms," == *,chief-desktop,* ]] && specs+=("chief-desktop=${chief_desktop:-$(pin arena engines chief-desktop)}")
   [[ -n "$cu_cli" ]] && specs+=("cu-cli=$cu_cli")
   (( ${#specs[@]} )) && bash "$here/arena/build-engines.sh" "$engines_out" "$lume_home/arena/cache" ${specs[@]+"${specs[@]}"} 2>&1 | tee "$out/engines.log"
+fi
+
+if [[ "$suite" == winshare* ]]; then
+  # Throwaway exploration (window capture and background input): compiled here, run in the guest.
+  note "STAGE winshare build"
+  winshare_bin="$out/winshare-bin"
+  bash "$here/winshare/build.sh" "$winshare_bin" 2>&1 | tee "$out/build.log"
+  [[ -x "$winshare_bin/TargetSUI" ]] || { finish "the prototype did not compile (build.log)"; exit 1; }
+  [[ "$suite" == winshare-build ]] && { finish; exit 0; }
 fi
 
 note "STAGE lume"
@@ -591,6 +601,10 @@ fi
 guest 'rm -rf ~/cu-eval && mkdir -p ~/cu-eval && tar -x -C ~/cu-eval' <"$ab_tar" || { finish "could not copy the A/B into the guest"; exit 4; }
 if [[ ( "$suite" == arena || "$suite" == latency || -n "$cu_cli" ) && -d "$engines_out" ]]; then
   tar -c -C "$engines_out" . | guest 'mkdir -p ~/cu-eval/engines && tar -x -C ~/cu-eval/engines' || { finish "could not copy the engines into the guest"; exit 4; }
+fi
+if [[ "$suite" == winshare ]]; then
+  runner="CU_EVAL_RUNNER=scripts/measure/cu-driver-eval/winshare/guest.sh " eval_args=$(printf ' %q' "sections=$sections")
+  tar -c -C "$winshare_bin" . | guest 'mkdir -p ~/cu-eval/winshare-bin && tar -x -C ~/cu-eval/winshare-bin' || { finish "could not copy the prototype into the guest"; exit 4; }
 fi
 start_ab() { guest_n "${runner}bash ~/cu-eval/scripts/measure/cu-driver-eval/guest-start.sh $rev $reps '$drivers'$eval_args" >>"$out/start.log" 2>&1; }
 start_status=0

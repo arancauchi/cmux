@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf8><title>TargetWeb</title><style>body{margin:0;font:13px system-ui;user-select:none}*{box-sizing:border-box}.a{position:absolute}</style><body><script>
+const L=(e,d={})=>navigator.sendBeacon(location.search.slice(1)||'/log',JSON.stringify({e,...d}));
+const at=(el,cx,cy,w,h)=>{el.className='a';Object.assign(el.style,{left:cx-w/2+'px',top:cy-h/2+'px',width:w+'px',height:h+'px'});document.body.append(el);return el};const mk=(t,p={})=>Object.assign(document.createElement(t),p);
+at(mk('button',{textContent:'Press',onclick:e=>L('button.click',{trusted:e.isTrusted})}),80,30,100,30);
+const f=at(mk('div'),100,120,160,80);f.style.background='#000';let on=0;f.onmousedown=e=>{if(e.button)return;on^=1;f.style.background=on?'#fff':'#000';L('flip.down',{clicks:e.detail,trusted:e.isTrusted})};f.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();L('pinch',{m:e.deltaY})}},{passive:false});f.onmouseup=()=>L('flip.up');f.onmouseenter=()=>L('hover.enter');f.onmousemove=e=>L(e.buttons?'flip.drag':'hover.move');
+const t=at(mk('textarea'),420,60,360,80);t.style.fontSize='15px';t.oninput=()=>L('text',{v:t.value});t.onfocus=()=>L('text.focus');
+const s=at(mk('input',{type:'range',value:0}),100,200,160,24);s.oninput=()=>L('slider',{v:+s.value});
+const c=at(mk('div',{innerHTML:Array.from({length:200},(_,i)=>'Row '+(i+1)).join('<br>')}),420,210,360,180);c.style.overflow='auto';c.onwheel=e=>L('wheel',{dy:e.deltaY});c.onscroll=()=>L('scroll',{y:c.scrollTop});
+const x=at(mk('div'),100,270,160,60);x.style.background='teal';x.oncontextmenu=()=>L('menu.open');
+const p=at(mk('select',{innerHTML:'<option>One<option>Two<option>Three'}),100,330,160,28);p.onmousedown=()=>L('popup.down');p.onchange=()=>L('popup.pick',{v:p.value});
+const a=at(mk('div',{draggable:true}),60,390,80,40);a.style.background='orange';a.ondragstart=e=>{e.dataTransfer.setData('text','payload');L('drag.begin')};a.ondragend=()=>L('drag.end');
+const b=at(mk('div'),200,390,80,40);b.style.background='purple';b.ondragover=e=>e.preventDefault();b.ondrop=e=>{e.preventDefault();L('drop.done')};
+onkeydown=e=>{L('key',{k:e.key});if(e.metaKey&&e.key=='k')L('shortcut')};onfocus=()=>L('page.focus');onblur=()=>L('page.blur');document.onvisibilitychange=()=>L('visibility',{v:document.visibilityState});
+if(location.hash=='#anim'){const z=at(mk('div'),20,430,40,20);z.style.background='red';let i=0,n=0;const k=()=>{i=(i+4)%600;z.style.left=i+'px';if(++n%60==0)L('tick',{n});requestAnimationFrame(k)};k()}
+L('ready',{titlebar:outerHeight-innerHeight,w:innerWidth});</script>
