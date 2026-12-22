@@ -61,7 +61,7 @@ enum MetalDiff {
     }
 
     /// Changes the feed made, in order, for the main actor to apply.
-    final class Changes: @unchecked Sendable {
+    nonisolated final class Changes: @unchecked Sendable {  // the lock guards `list`
         private let lock = NSLock()
         private var list: [AgentPaneMetalFeed.Change] = []
         func add(_ change: AgentPaneMetalFeed.Change) { lock.withLock { list.append(change) } }

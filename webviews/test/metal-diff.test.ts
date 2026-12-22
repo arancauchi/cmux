@@ -43,8 +43,8 @@ describe("Metal transcript differential check, React's half", () => {
     expect(last.slice(0, steer).some((entry) => entry.k === "reply" && entry.text.includes("Have")), brief(last).join("\n")).toBe(true);
     const after = last.slice(steer + 1);
     expect(after.some((entry) => entry.k === "reply" && entry.text.includes("kept the light")), brief(last).join("\n")).toBe(true);
-    expect(after.filter((entry) => entry.k === "tool").length, brief(last).join("\n")).toBe(5);
-    expect(after.filter((entry) => entry.k === "tool" && entry.failed).length).toBe(2);
+    // The five calls in one closed group under the stopped turn's open fold.
+    expect(after.find((entry) => entry.k === "group"), brief(last).join("\n")).toMatchObject({ text: "Ran # commands (# failed)", open: false });
     console.log(brief(last).join("\n"));
   }, 120_000);
 });

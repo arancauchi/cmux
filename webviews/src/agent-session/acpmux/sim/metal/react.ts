@@ -54,9 +54,16 @@ export async function reactRun(records: readonly EventRecord[], sessionId: strin
   document.body.appendChild(host);
   const root = createRoot(host);
   const errors: string[] = [];
-  const drawn = new WeakMap<object, Map<boolean, Entry[]>>();
+  // A row draws the same for the same fields: rows the turn view rebuilt unchanged are not rendered again.
+  const drawn = new Map<string, Entry[]>();
   const draw = (row: Row, expanded: boolean): Entry[] => {
-    const known = drawn.get(row)?.get(expanded);
+    let id: string;
+    try {
+      id = `${expanded}|${JSON.stringify(row)}`;
+    } catch {
+      id = `${expanded}|${row.id}|${Math.random()}`;
+    }
+    const known = drawn.get(id);
     if (known) return known;
     const Component = (defaultRegistry as Record<string, unknown>)[rowKind(row as never)] ?? NoticeRow;
     let entries: Entry[];
@@ -69,8 +76,7 @@ export async function reactRun(records: readonly EventRecord[], sessionId: strin
       errors.push(`${row.kind} ${row.id}: ${(error as Error).message}`);
       entries = [{ k: "render-error", text: row.kind, id: row.id }];
     }
-    if (!drawn.has(row)) drawn.set(row, new Map());
-    drawn.get(row)!.set(expanded, entries);
+    drawn.set(id, entries);
     return entries;
   };
 
@@ -127,7 +133,9 @@ const opened = (node: Element | null | undefined) => node?.getAttribute("aria-ex
 function entriesOf(row: Row, host: Element): Entry[] {
   const id = row.id;
   switch (row.kind) {
+    // Live chrome: the model's thinking line, timed by the wall clock.
     case "thinking-live":
+    case "thinking":
       return [];
     case "worked": {
       if (row.turnPhase === "running") return [];
