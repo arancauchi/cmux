@@ -24,7 +24,7 @@ extension AgentPaneMetalSide {
             let frame: [String: Any] = ["jsonrpc": "2.0", "method": "_acpmux/event", "params": params]
             return (try? JSONSerialization.data(withJSONObject: frame)).map { String(decoding: $0, as: UTF8.self) }
         }
-        Task { @MainActor in
+        Task { // On the side's actor (main), where a socket's frames arrive.
             for (index, frame) in frames.enumerated() {
                 // wakeup-allow: a DEBUG replay's pacing, one record per gap and ending with the last, never a wait.
                 if index > 0 { try? await Task.sleep(for: .milliseconds(gap)) }
