@@ -286,6 +286,11 @@ public final class AgentPaneMetalDebug {
             let item = document.items[Int(document.blocks[viewport.anchorBlock].item)].id
             return .string("\(item) at \(Int(viewport.offset)) of \(Int(document.totalHeight)), bottom \(viewport.isAtBottom)")
         })
+        // Each live half's blocks laid out with text past their height (DEBUG; drawn over the next block), and the last.
+        out["unfit_blocks"] = .array(AgentPaneMetalSide.views.map { view in
+            let stats = view.surface.document.stats
+            return .string(stats.unfitBlocks == 0 ? "" : "\(stats.unfitBlocks): \(stats.lastUnfit ?? "")")
+        })
         if let screen, screen.window.isVisible {
             let frame = screen.window.frame
             out["window"] = .object([

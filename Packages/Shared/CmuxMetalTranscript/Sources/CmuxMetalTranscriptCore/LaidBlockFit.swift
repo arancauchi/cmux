@@ -12,23 +12,13 @@ extension LaidBlock {
 }
 
 extension TranscriptDocument {
-    /// DEBUG: how many blocks were laid out whose text overflowed their height (``LaidBlock/textOverflow``), and the
-    /// last such block's display text, for the debug state and a test to read. Counted, never asserted: a DEBUG app
-    /// in a person's hands keeps drawing.
-    public static var unfitBlocks: (count: Int, last: String?) {
-        unfitLock.lock(); defer { unfitLock.unlock() }
-        return unfit
-    }
-
-    private static let unfitLock = NSLock()
-    private static var unfit: (count: Int, last: String?) = (0, nil)
-
-    /// Counts `laid` when its text overflows (DEBUG builds only; a release build does nothing).
-    static func noteFit(_ laid: LaidBlock) {
+    /// DEBUG builds count a laid-out block whose text overflows its height in `stats` (`unfitBlocks`, `lastUnfit`),
+    /// for the debug state and a test to read. Counted, never asserted: a DEBUG app in a person's hands keeps drawing.
+    func noteFit(_ laid: LaidBlock) {
         #if DEBUG
         guard laid.textOverflow > 0.5 else { return }
-        unfitLock.lock(); defer { unfitLock.unlock() }
-        unfit = (unfit.count + 1, String(laid.text.prefix(80)))
+        stats.unfitBlocks += 1
+        stats.lastUnfit = String(laid.text.prefix(80))
         #endif
     }
 }
