@@ -245,6 +245,9 @@ struct CardCloseButton: View {
         .opacity(closeOpacity * (contentHidden ? 0 : 1))
         .allowsHitTesting(closeOpacity > 0.5 && !contentHidden)
         .accessibilityLabel("Close")
+        // Explicit, not the glyph's image name SwiftUI lends a button whose label is one image:
+        // whether it lends it depends on how the card was last rendered.
+        .accessibilityIdentifier("xmark")
         .accessibilityHint(Text("Closes \(title)"))
         .accessibilityHidden(closeOpacity < 0.5)
         .accessibilitySortPriority(-1)
