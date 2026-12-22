@@ -34,16 +34,20 @@ case "$mode" in
     sha="${1:-$(git -C "$root" rev-parse HEAD)}"
     [ "${#sha}" -eq 40 ] || sha="$(git -C "$root" rev-parse "$sha")"
     suites="AgentPaneMetalDiffFixtureTests,AgentPaneMetalDiffSeedTestsA,AgentPaneMetalDiffSeedTestsB,AgentPaneMetalDiffSeedTestsC,AgentPaneMetalDiffSeedTestsD"
-    echo "React half (bun, Linux) and comparison (Swift, Mac) at $sha" >&2
     cd "$root"
-    cmux-ci test --ref "$sha" --timeout 1800 -- 'cd webviews && bun test test/metal-diff.test.ts' &
-    react=$!
+    submitted="$(cmux-ci run --class light --script scripts/ci/run-swift-testing-suites.sh --ref "$sha" \
+      --key "metal-transcript-diff-${sha:0:12}" --arg=Packages/macOS/CmuxNext --env "CMUX_SWIFT_TEST_SUITES=$suites" \
+      --submit-only | tail -1)"
+    job="$(printf '%s' "$submitted" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["id"])')"
+    echo "metal-transcript-diff at $sha: the comparison is fleet job $job (Mac, Swift); the React half runs on Linux" >&2
     status=0
-    cmux-ci run --class light --script scripts/ci/run-swift-testing-suites.sh --ref "$sha" \
-      --key "metal-transcript-diff-${sha:0:12}" --arg=Packages/macOS/CmuxNext \
-      --env "CMUX_SWIFT_TEST_SUITES=$suites" --timeout 7200 || status=$?
-    wait "$react" || status=$((status == 0 ? $? : status))
-    exit "$status"
+    cmux-ci test --ref "$sha" --timeout 1800 -- 'cd webviews && bun test test/metal-diff.test.ts' || status=$?
+    verdict="$(cmux-ci wait "$job" --deadline 2h --json | tail -1)"
+    # The drivers' reports and minimal chats, from the job's log (a step's artifacts come back only on a pass).
+    cmux-ci log "$job" | grep -E '^(↳ )?(metal-diff:|METALDIFF-MIN|DIVERGENCE|  )|^Swift test suites:|^  (PASS|FAIL)' || true
+    state="$(printf '%s' "$verdict" | python3 -I -c 'import json, sys; d = json.load(sys.stdin); print(d.get("state", ""), d.get("verdict") or "")')"
+    echo "metal-transcript-diff: comparison job $job: $state; React half exit $status" >&2
+    case "$state" in *succeeded*|*passed*|*success*) exit "$status" ;; *) exit 1 ;; esac
     ;;
   *)
     sed -n '2,10p' "$0" >&2
