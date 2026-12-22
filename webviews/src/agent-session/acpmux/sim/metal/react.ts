@@ -1,0 +1,170 @@
+// React's half of the Metal transcript's differential check (sim/metal/README.md): a chat's records through the
+// page's own reducer (AcpmuxDirectClient replay), turn view and row components, one record a step, and what each
+// row draws, read from the rendered DOM and named in the words both halves share (compare.ts `Entry`).
+//
+// The DOM is the caller's: `installDom` puts a jsdom document on globalThis for the driver; bun tests may bring
+// their own. Pane strings come from the generated catalog, so labels read as the page shows them.
+import { readFileSync } from "node:fs";
+import type { EventRecord } from "../../eventRecord";
+import type { Entry } from "./compare";
+import { digitsOut } from "./compare";
+
+const scope = globalThis as Record<string, unknown>;
+
+/** A jsdom document as the page's globals, unless the process has one. */
+export async function installDom(): Promise<void> {
+  const { writeDesignScale } = await import("../../../../../scripts/pages/gen-design-scale.mjs");
+  const { writeStrings } = await import("../../../../../scripts/pages/gen-strings.mjs");
+  writeDesignScale({ log: () => {} });
+  writeStrings({ only: ["agentPane"], ifUnchanged: true, bestEffort: true, log: () => {} });
+  scope.__cmuxPaneStrings = JSON.parse(readFileSync(new URL("../../generated/strings.json", import.meta.url), "utf8"));
+  if (typeof (scope.document as Document | undefined)?.createElement === "function") return;
+  const { JSDOM } = await import("jsdom");
+  const dom = new JSDOM("<!doctype html><div id=root></div>", { pretendToBeVisual: true, url: "https://cmux.test/" });
+  const window = dom.window as unknown as Record<string, unknown>;
+  for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "ShadowRoot", "MouseEvent",
+    "KeyboardEvent", "Event", "CustomEvent", "customElements", "MutationObserver", "DocumentFragment", "SVGElement",
+    "HTMLTemplateElement", "localStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame"]) {
+    const value = key === "window" ? dom.window : window[key];
+    scope[key] = typeof value === "function" && /^[a-z]/.test(key) ? (value as (...a: unknown[]) => unknown).bind(dom.window) : value;
+  }
+  scope.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  scope.IntersectionObserver ??= class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } };
+}
+
+type Row = Record<string, unknown> & { id: string; kind: string };
+type Tool = { id?: string; title?: string; status?: string; kind?: string };
+type Item = { kind: string; text?: string; tool?: Tool; id?: string };
+
+/** What React draws after each of `records`: one list of entries a record, and any row that failed to render. */
+export type ReactRun = { steps: Entry[][]; errors: string[] };
+
+export async function reactRun(records: readonly EventRecord[], sessionId: string, family: string): Promise<ReactRun> {
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { flushSync } = await import("react-dom");
+  const { AcpmuxDirectClient } = await import("../../direct");
+  const { turnViewFrom } = await import("../../conversation/turns");
+  const { withSubagentLines } = await import("../../subagents/runningTray");
+  const { defaultRegistry } = await import("../../rows/registry");
+  const { NoticeRow } = await import("../../rows/NoticeRow");
+  const { rowKind } = await import("../../virtualTranscriptModel");
+  const document = scope.document as Document;
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const errors: string[] = [];
+  const drawn = new WeakMap<object, Map<boolean, Entry[]>>();
+  const draw = (row: Row, expanded: boolean): Entry[] => {
+    const known = drawn.get(row)?.get(expanded);
+    if (known) return known;
+    const Component = (defaultRegistry as Record<string, unknown>)[rowKind(row as never)] ?? NoticeRow;
+    let entries: Entry[];
+    try {
+      flushSync(() =>
+        root.render(React.createElement(Component as never, { row, expanded, onToggleActivity: () => {}, sessionId } as never)),
+      );
+      entries = entriesOf(row, host);
+    } catch (error) {
+      errors.push(`${row.kind} ${row.id}: ${(error as Error).message}`);
+      entries = [{ k: "render-error", text: row.kind, id: row.id }];
+    }
+    if (!drawn.has(row)) drawn.set(row, new Map());
+    drawn.get(row)!.set(expanded, entries);
+    return entries;
+  };
+
+  // biome-ignore lint/suspicious/noExplicitAny: the snapshot's shape is the reducer's
+  let snapshot: any;
+  const client = AcpmuxDirectClient.replay(sessionId, [...records], (next: unknown) => (snapshot = next));
+  const lines = new Map();
+  let working = false;
+  let since: number | undefined;
+  let folds = new Set<string>();
+  // biome-ignore lint/suspicious/noExplicitAny: turnViewFrom's last view
+  let last: any;
+  const steps: Entry[][] = [];
+  for (const record of records) {
+    const status = record.kind === "status" ? (record.msg as { status?: string } | undefined)?.status : undefined;
+    if (record.kind === "turn_started" || status === "running") {
+      if (!working) since = record.at;
+      working = true;
+    }
+    if (record.kind === "turn_result" || status === "ready" || status === "idle") {
+      working = false;
+      since = undefined;
+    }
+    client.seekReplay(record.seq);
+    if (!snapshot) {
+      steps.push([]);
+      continue;
+    }
+    const options = {
+      now: record.at, working: working || snapshot.isWorking, clockOffset: snapshot.clockOffsetMs,
+      turnStartedAtMs: snapshot.turnStartedAtMs ?? since, agentFamily: family, waitingSteers: snapshot.waitingSteers,
+    };
+    const rows = () => withSubagentLines(snapshot.rows, lines) as never;
+    let view = turnViewFrom(rows(), folds, options as never, last);
+    // The running turn's header stays open while it works, as a reader watching it would keep it: its work shows.
+    const live = (view.rows as Row[]).find((row) => row.kind === "worked" && row.turnPhase === "running");
+    const want = new Set(live ? [live.id] : []);
+    if ([...want].join() !== [...folds].join()) {
+      folds = want;
+      view = turnViewFrom(rows(), folds, options as never, view);
+    }
+    last = view;
+    steps.push((view.rows as Row[]).flatMap((row) => draw(row, (row.foldOpen as boolean | undefined) ?? folds.has(row.id))));
+  }
+  root.unmount();
+  host.remove();
+  return { steps, errors };
+}
+
+const textOf = (node: Element | null | undefined) => (node?.textContent ?? "").trim();
+const opened = (node: Element | null | undefined) => node?.getAttribute("aria-expanded") === "true";
+
+/** One row's entries, from its rendered DOM and its model. */
+function entriesOf(row: Row, host: Element): Entry[] {
+  const id = row.id;
+  switch (row.kind) {
+    case "thinking-live":
+      return [];
+    case "worked": {
+      if (row.turnPhase === "running") return [];
+      const header = host.querySelector(".cv-worked");
+      return [{ k: "fold", text: digitsOut(textOf(header?.querySelector(".cv-worked__label") ?? header)), open: opened(header), id }];
+    }
+    case "user": {
+      const images = Array.isArray(row.images) ? row.images.length : 0;
+      if (row.incoming) return [{ k: "received", text: textOf(host.querySelector(".cv-received__preview, .cv-agentmsg__preview") ?? host), id }];
+      const text = textOf(host.querySelector(".cv-user__text") ?? host);
+      return [{ k: "prompt", text, id }, ...Array.from({ length: images }, (): Entry => ({ k: "image", text: "", id }))];
+    }
+    case "assistant":
+      return [{ k: "reply", text: textOf(host), id }];
+    case "turnSummary": {
+      const cause = host.querySelector(".cv-turn-error__cause");
+      return [...(cause ? [{ k: "failure", text: textOf(cause), id }] : []), { k: "footer", text: "", id }];
+    }
+    case "activity": {
+      const out: Entry[] = [];
+      for (const header of host.querySelectorAll(".cv-tool.is-toggle:not([data-tool-id])")) {
+        out.push({ k: "group", text: digitsOut(textOf(header)), open: opened(header), id });
+      }
+      for (const item of (row.items as Item[] | undefined) ?? []) {
+        if (item.kind === "tool" && item.tool) {
+          const node = item.tool.id ? host.querySelector(`[data-tool-id="${CSS.escape(item.tool.id)}"]`) : null;
+          if (!node) continue;
+          const words = textOf(node.querySelector(".cv-tool__text") ?? node).split("\n")[0] ?? "";
+          out.push({ k: "tool", text: words, failed: item.tool.status === "failed", open: opened(node), id: item.tool.id });
+        } else if (item.kind === "thought") out.push({ k: "thought", text: item.text ?? "", id });
+        else out.push({ k: item.kind, text: item.text ?? "", id });
+      }
+      return out;
+    }
+    default:
+      return [{ k: row.kind, text: textOf(host), id }];
+  }
+}
+
+const CSS = { escape: (value: string) => value.replace(/["\\]/g, "\\$&") };
