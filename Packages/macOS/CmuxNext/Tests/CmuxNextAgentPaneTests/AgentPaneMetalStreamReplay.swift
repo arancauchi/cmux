@@ -61,7 +61,7 @@ struct AgentPaneMetalStreamReplay {
     }
 
     /// The changes the feed applied, read once it settled.
-    final class Applied: @unchecked Sendable {
+    nonisolated final class Applied: @unchecked Sendable {
         private let lock = NSLock()
         private var changes: [AgentPaneMetalFeed.Change] = []
         func add(_ change: AgentPaneMetalFeed.Change) { lock.withLock { changes.append(change) } }
