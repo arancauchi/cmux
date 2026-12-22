@@ -5,6 +5,7 @@
 // UI thread only.
 
 #include <set>
+#include <os/log.h>
 
 #include "shim_internal.h"
 
@@ -38,7 +39,8 @@ void cmux_shim_set_background_color(unsigned int argb) {
   // tabs past their first real page keep their own (white) background.
   if (changed && argb && fork_api().browser_set_background_color) {
     for (auto& [id, browser] : browsers()) {
-      if (own_background_browsers().count(id)) continue;
+      if (own_background_browsers().count(id)) { os_log(OS_LOG_DEFAULT, "cmux-bg-diag process color %08x skips own browser %d", argb, id); continue; }
+      os_log(OS_LOG_DEFAULT, "cmux-bg-diag process color %08x -> browser %d", argb, id);
       fork_api().browser_set_background_color(id, argb);
     }
   }
@@ -47,12 +49,14 @@ void cmux_shim_set_background_color(unsigned int argb) {
 int cmux_shim_browser_set_background_color(int browser_id, unsigned int argb) {
   if (!fork_api().browser_set_background_color) return 0;
   own_background_browsers().insert(browser_id);
+  os_log(OS_LOG_DEFAULT, "cmux-bg-diag own color %08x -> browser %d", argb, browser_id);
   fork_api().browser_set_background_color(browser_id, argb);
   return 1;
 }
 
 int cmux_shim_tab_set_transparent_background(int browser_id, int transparent) {
   if (!fork_api().tab_set_transparent_background) return 0;
+  os_log(OS_LOG_DEFAULT, "cmux-bg-diag see-through %d -> browser %d", transparent, browser_id);
   return fork_api().tab_set_transparent_background(browser_id, transparent ? 1 : 0);
 }
 

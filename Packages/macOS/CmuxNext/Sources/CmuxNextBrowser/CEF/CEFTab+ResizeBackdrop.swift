@@ -73,6 +73,7 @@ extension CEFTab {
             let parsed = PageBackground.parseAppearance(from: value, darkCanvasARGB: PageBackground.chromiumDarkCanvasARGB)
             let argb = parsed.backdrop
             let canvasDark = parsed.canvasDark
+            self.pageBackgroundDiag("sample answer=\(String(describing: value)) keeps=\(keepsColorWithoutAnswer)")
             // A scheme re-read keeps the color read before when the answer is none the script gives (a promise the
             // path did not await); null (a translucent background) is an answer.
             if keepsColorWithoutAnswer, argb == nil, canvasDark == nil, !parsed.isNullBackdrop { return }

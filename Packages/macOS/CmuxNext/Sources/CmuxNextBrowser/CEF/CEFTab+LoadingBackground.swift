@@ -1,4 +1,5 @@
 import AppKit
+import os
 import CmuxNextDesign
 
 /// What a Chromium page shows between a navigation committing and the
@@ -150,6 +151,7 @@ extension CEFTab {
     /// the theme color takes the new scope's color, and a page that follows
     /// the app hears the new appearance.
     func pageThemeDidChange() {
+        pageBackgroundDiag("theme-change")
         if colorScheme == .system { reapplyColorScheme() }
         guard !pastFirstRealPage || pageThemeSurface != nil || !documentSettled else { return }
         applyPageBackground()
@@ -184,5 +186,14 @@ extension CEFTab {
         guard host.visibleTab === self else { return }
         host.hostView.pageSeeThrough = showsPaneGround
         host.hostView.pageBackdrop = pageBackdropColor
+    }
+}
+
+// TEMPORARY DIAGNOSTIC (never merged): the page background state at each theme change.
+private let pageBackgroundDiagLog = Logger(subsystem: "com.cmuxterm.app.next", category: "page-bg-diag")
+extension CEFTab {
+    func pageBackgroundDiag(_ what: String) {
+        let line = "\(what) tab=\(id.rawValue) browser=\(browserID.map(String.init) ?? "-") sentBrowser=\(sentBackgroundBrowser.map(String.init) ?? "-") sentARGB=\(sentBackgroundARGB.map { String($0, radix: 16) } ?? "-") seeThroughSent=\(seeThroughSent) firstReal=\(pastFirstRealPage) settled=\(documentSettled) backdrop=\(pageBackdropARGB.map { String($0, radix: 16) } ?? "-") canvasDark=\(pageCanvasDark) paneGround=\(showsPaneGround) seeThroughPage=\(pageSeeThrough) themeSurface=\(pageThemeSurface.map { "\($0)" } ?? "-") scheme=\(colorScheme.rawValue) sentScheme=\(sentColorScheme ?? "-") visible=\(host.visibleTab === self)"
+        pageBackgroundDiagLog.notice("\(line, privacy: .public)")
     }
 }
