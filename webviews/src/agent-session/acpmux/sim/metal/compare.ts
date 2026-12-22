@@ -54,8 +54,10 @@ export function metalEntries(item: MetalItem, marks: Marks): Entry[] {
   if (kind === "thought") return [{ k: "thought", text: item.text, id }];
   if (kind === "image") return [{ k: "picture", text: "", id }];
   if (kind === "tool" || kind === "diff") {
-    const shell = /^Run `([\s\S]*?)`?\u001f/.exec(plain);
-    const words = shell ? (shell[1] ?? "") : plain.split(marks.field)[0] ?? "";
+    // A shell call draws its words ("Ran tests with cargo") when it has them, else its command.
+    const parts = plain.split(marks.field);
+    const shell = /^Run `([\s\S]*?)`?$/.exec(parts[0] ?? "");
+    const words = shell ? (parts[1] || shell[1] || "") : parts[0] ?? "";
     return [{ k: "tool", text: words.split("\n")[0] ?? "", failed: item.status === 3, open, id }];
   }
   return [{ k: kind, text: item.drawn, id }];

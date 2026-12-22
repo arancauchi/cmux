@@ -90,36 +90,43 @@ export async function reactRun(records: readonly EventRecord[], sessionId: strin
   // biome-ignore lint/suspicious/noExplicitAny: turnViewFrom's last view
   let last: any;
   const steps: Entry[][] = [];
-  for (const record of records) {
-    const status = record.kind === "status" ? (record.msg as { status?: string } | undefined)?.status : undefined;
-    if (record.kind === "turn_started" || status === "running") {
-      if (!working) since = record.at;
-      working = true;
+  // The page's clock is the record's: a running call's timer reads the same on every run.
+  const wall = Date.now;
+  try {
+    for (const record of records) {
+      Date.now = () => record.at;
+      const status = record.kind === "status" ? (record.msg as { status?: string } | undefined)?.status : undefined;
+      if (record.kind === "turn_started" || status === "running") {
+        if (!working) since = record.at;
+        working = true;
+      }
+      if (record.kind === "turn_result" || status === "ready" || status === "idle") {
+        working = false;
+        since = undefined;
+      }
+      client.seekReplay(record.seq);
+      if (!snapshot) {
+        steps.push([]);
+        continue;
+      }
+      const options = {
+        now: record.at, working: working || snapshot.isWorking, clockOffset: snapshot.clockOffsetMs,
+        turnStartedAtMs: snapshot.turnStartedAtMs ?? since, agentFamily: family, waitingSteers: snapshot.waitingSteers,
+      };
+      const rows = () => withSubagentLines(snapshot.rows, lines) as never;
+      let view = turnViewFrom(rows(), folds, options as never, last);
+      // The running turn's header stays open while it works, as a reader watching it would keep it: its work shows.
+      const live = (view.rows as Row[]).find((row) => row.kind === "worked" && row.turnPhase === "running");
+      const want = new Set(live ? [live.id] : []);
+      if ([...want].join() !== [...folds].join()) {
+        folds = want;
+        view = turnViewFrom(rows(), folds, options as never, view);
+      }
+      last = view;
+      steps.push((view.rows as Row[]).flatMap((row) => draw(row, (row.foldOpen as boolean | undefined) ?? folds.has(row.id))));
     }
-    if (record.kind === "turn_result" || status === "ready" || status === "idle") {
-      working = false;
-      since = undefined;
-    }
-    client.seekReplay(record.seq);
-    if (!snapshot) {
-      steps.push([]);
-      continue;
-    }
-    const options = {
-      now: record.at, working: working || snapshot.isWorking, clockOffset: snapshot.clockOffsetMs,
-      turnStartedAtMs: snapshot.turnStartedAtMs ?? since, agentFamily: family, waitingSteers: snapshot.waitingSteers,
-    };
-    const rows = () => withSubagentLines(snapshot.rows, lines) as never;
-    let view = turnViewFrom(rows(), folds, options as never, last);
-    // The running turn's header stays open while it works, as a reader watching it would keep it: its work shows.
-    const live = (view.rows as Row[]).find((row) => row.kind === "worked" && row.turnPhase === "running");
-    const want = new Set(live ? [live.id] : []);
-    if ([...want].join() !== [...folds].join()) {
-      folds = want;
-      view = turnViewFrom(rows(), folds, options as never, view);
-    }
-    last = view;
-    steps.push((view.rows as Row[]).flatMap((row) => draw(row, (row.foldOpen as boolean | undefined) ?? folds.has(row.id))));
+  } finally {
+    Date.now = wall;
   }
   root.unmount();
   host.remove();
@@ -163,7 +170,7 @@ function entriesOf(row: Row, host: Element): Entry[] {
         if (item.kind === "tool" && item.tool) {
           const node = item.tool.id ? host.querySelector(`[data-tool-id="${CSS.escape(item.tool.id)}"]`) : null;
           if (!node) continue;
-          const words = textOf(node.querySelector(".cv-tool__text") ?? node).split("\n")[0] ?? "";
+          const words = toolWords(textOf(node.querySelector(".cv-tool__text") ?? node));
           out.push({ k: "tool", text: words, failed: item.tool.status === "failed", open: opened(node), id: item.tool.id });
         } else if (item.kind === "thought") out.push({ k: "thought", text: item.text ?? "", id });
         else out.push({ k: item.kind, text: item.text ?? "", id });
@@ -173,6 +180,14 @@ function entriesOf(row: Row, host: Element): Entry[] {
     default:
       return [{ k: row.kind, text: textOf(host), id }];
   }
+}
+
+/** A call's words as compared: its first line, without a running call's timer and the shimmer's second copy. */
+function toolWords(text: string): string {
+  let line = (text.split("\n")[0] ?? "").replace(/(\d+h )?(\d+m )?\d+s$/, "").replace(/Failed$/, "").trim();
+  const half = line.length / 2;
+  if (line.length % 2 === 0 && line.slice(0, half) === line.slice(half)) line = line.slice(0, half);
+  return line;
 }
 
 const CSS = { escape: (value: string) => value.replace(/["\\]/g, "\\$&") };
