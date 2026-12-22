@@ -39,7 +39,8 @@ final class RemoteLayerAccessibility {
         func visit(_ object: NSObject, parent: Int) {
             guard nodes.count < Self.maxNodes else { return }
             let element = RemoteLayerAXElement(object)
-            let ignored = (object as? NSView)?.isHiddenOrHasHiddenAncestor == true || element?.isElement == false
+            // The pane's own view stands for the pane, in this tree and as an element of cmux's.
+            let ignored = (object as? NSView)?.isHiddenOrHasHiddenAncestor == true || element?.isElement == false || object is RemoteLayerContentView
             var id = parent
             if !ignored, let element {
                 // Two elements equal to each other in one tree still get an id each.
@@ -153,6 +154,10 @@ struct RemoteLayerAXElement {
     var isFocused: Bool {
         if let typed { return typed.isAccessibilityFocused() }
         return read(#selector(NSAccessibilityProtocol.isAccessibilityFocused)) as? Bool ?? false
+    }
+    var parent: NSObject? {
+        if let typed { return typed.accessibilityParent() as? NSObject }
+        return read(#selector(NSAccessibilityProtocol.accessibilityParent)) as? NSObject
     }
     var children: [NSObject]? {
         if let typed { return typed.accessibilityChildren() as? [NSObject] }

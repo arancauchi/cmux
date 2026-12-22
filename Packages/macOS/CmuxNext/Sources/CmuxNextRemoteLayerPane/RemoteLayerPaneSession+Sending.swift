@@ -82,4 +82,20 @@ extension RemoteLayerPaneSession {
         guard !surfaceHidden, phase == .running, let channel, helloSent else { return nil }
         return await pictures.request(timeout: timeout) { channel.send(.snapshot(.init(id: $0))) }
     }
+
+    /// Offers the helper the pane as the place of its own elements in cmux's accessibility tree, each time it shows a
+    /// new context (it started, or started again) and when the pane is in another window.
+    func offerAccessibilityHost() {
+        guard helloSent, contextID != 0, let host = view.accessibilityHost() else { return }
+        channel?.send(.accessibilityHost(host))
+    }
+
+    /// An assistive app is about to read the helper's own elements, which cmux hears nothing of: a helper that hangs
+    /// is found by this, at most one ping a second, and cmux's copy takes over (``RemoteLayerPaneView/ownElement``).
+    func checkAnswering() {
+        let now = ContinuousClock.now
+        if let askedAnswering, now - askedAnswering < .seconds(1) { return }
+        askedAnswering = now
+        send { .ping(.init(seq: $0)) }
+    }
 }

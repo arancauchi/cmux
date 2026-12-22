@@ -49,7 +49,7 @@ final class RemoteLayerAccessibilityMirror {
         let focused = nodes.last { $0.focused }?.id
         if focused != focusedID {
             focusedID = focused
-            if pane.window?.firstResponder === pane { NSAccessibility.post(element: focusedElement ?? pane, notification: .focusedUIElementChanged) }
+            if pane.window?.firstResponder === pane { NSAccessibility.post(element: pane.accessibilityFocusedUIElement ?? pane, notification: .focusedUIElementChanged) }
         }
     }
 

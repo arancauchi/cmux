@@ -19,6 +19,8 @@ public final class RemoteLayerPaneView: NSView {
     /// What the helper's first responder is (does it take text, where is its caret).
     var textState = RemoteLayerMessage.TextState(accepts: false)
     let accessibility = RemoteLayerAccessibilityMirror()
+    /// The helper's own element for its view (``ownElement`` says when assistive apps get it).
+    var helperElement: RemoteLayerRemoteElement?
     /// The helper's cursor over the pane.
     var cursor: NSCursor = .arrow
     var cursorName = RemoteLayerCursorName.arrow.rawValue
@@ -51,7 +53,7 @@ public final class RemoteLayerPaneView: NSView {
     var pinsPictureTop = true {
         didSet { placePicture() }
     }
-    private let status = RemoteLayerStatusView()
+    let status = RemoteLayerStatusView()
     /// The geometry the helper was last sent, and the newest one the view had (newer while the pacer holds one).
     private var lastGeometry: RemoteLayerMessage.Geometry?
     private var seenGeometry: RemoteLayerMessage.Geometry?
@@ -113,6 +115,7 @@ public final class RemoteLayerPaneView: NSView {
         CATransaction.commit()
         // A gone helper's elements go with its picture; a new context keeps them until the helper sends its tree.
         if id == 0 {
+            helperElement = nil
             accessibility.update([], in: self)
             pictureSize = nil
             awaitedFence = nil
@@ -307,6 +310,7 @@ public final class RemoteLayerPaneView: NSView {
         reportGeometry()
         reportActivation()
         session?.sendHelloIfReady()
+        session?.offerAccessibilityHost()
     }
 
     /// The window moved to a screen of another scale.

@@ -86,6 +86,8 @@ public final class RemoteLayerPaneSession {
     private let clock: any Clock<Duration>
     let hangTimer: DemandTimer
     @ObservationIgnored var hangWaitsFor: UInt64?
+    /// When an assistive app's read last asked the helper whether it answers (``checkAnswering()``).
+    @ObservationIgnored var askedAnswering: ContinuousClock.Instant?
     let readyTimer: DemandTimer
     var readySeen = false
     var surfaceHidden = false
@@ -296,6 +298,7 @@ public final class RemoteLayerPaneSession {
             view.show(contextID: context.id)
             // Id 0: the helper has no picture (yet); the pane keeps starting.
             if phase == .starting, context.id != 0 { set(.running) }
+            offerAccessibilityHost()
         case .ack(let ack):
             ackedSeq = max(ackedSeq, ack.seq)
             if ackedSeq >= sentSeq { cancelHangCheck() }
@@ -310,6 +313,8 @@ public final class RemoteLayerPaneSession {
         case .dragReply(let reply): view.dragReply(reply)
         case .accessibilityTree(let tree):
             view.accessibility.update(tree.nodes, stableIDs: tree.stableIDs == true, in: view)
+        case .accessibilityElement(let element): view.takeHelperElement(element, of: channel?.peerPID)
+        case .accessibilityFocus: view.focusForHelperElement()
         case .title(let title):
             self.title = title.text.isEmpty ? nil : title.text
             onTitle?(tabTitle)

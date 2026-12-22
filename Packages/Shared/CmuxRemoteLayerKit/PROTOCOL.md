@@ -158,6 +158,7 @@ The v2 additions use these shapes:
 | `edit` | `seq`, `action` | An Edit action aimed at the pane: `copy:`, `cut:`, `paste:`, `selectAll:`, `undo:`, `redo:` or `delete:`. Send it down your responder chain; if nothing there takes it, treat it as its shortcut key. |
 | `drag` | `seq`, `phase`, `x`, `y`, `operations`, `items` | A drag over the pane. `phase` is `enter`, `update`, `exit` or `drop`. `operations` is what the source allows. `items` (on `enter` and `drop` only) holds the first pasteboard item, one entry per type: `{type, string?, base64?}`, with `type` a UTI such as `public.file-url`. |
 | `axAction` | `seq`, `id`, `verb`, `value` (optional) | An assistive app acted on node `id` of your last `axTree`. `verb` is one the node lists: `press`, `focus`, `increment`, `decrement`, `setValue` (`value` is the whole new text), `showMenu` or `scrollToVisible`. Do nothing when the node is gone (see [Accessibility](#accessibility)). |
+| `axHost` | `parent`, `window` | cmux takes your own accessibility elements into its tree: `parent` is a token for the pane, `window` one for its window (base64; see [Your own elements](#your-own-elements)). Sent after each new `context`, and when the pane moves to another window. Not input: no `ack`. Skip it if you cannot, and cmux shows its copy of `axTree`. |
 | `ping` | `seq` | A liveness check. Answer with `ack` from your main thread. |
 | `snapshot` | `id` | cmux wants an image of your view for a screenshot of its window (the window server leaves a hosted context out of a window's image), or for `remoteLayer.shot`. Answer `picture` with the same `id`. Not input: no `ack`, no hang check. A helper that ignores it shows as not captured in the screenshot. |
 | `access` | `access`, `blocked`, `socket`, `cli`, `env`, `request`, `answer` (all but `access` optional) | Your access to cmux changed, or the answer to your `accessRequest` `request`: the fields of `hello.cmux` without `api`, replacing all of what you knew (see [Using cmux from a helper](#using-cmux-from-a-helper)). Not input: no `ack`. |
@@ -176,6 +177,8 @@ The v2 additions use these shapes:
 | `textState` | `accepts`, `hasMarkedText`, `caretX`, `caretY`, `caretWidth`, `caretHeight` | Whether your focused view takes text, whether it has a composition, and the caret's rect. cmux runs its input method only while `accepts` is true, and places the candidate window at the caret. |
 | `dragReply` | `seq`, `operation`, `accepted` | Your answer to `drag` message `seq`: the operation you take, and for a drop whether you took it. |
 | `axTree` | `nodes`, `stableIDs` (optional) | Your accessibility tree, sent whenever it changes. Each node: `id`, `parent` (-1 at the top), `role`, `subrole`, `label`, `value`, `help`, `x`, `y`, `width`, `height`, `enabled`, `focused`, `actions` (of `press`, `focus`, `increment`, `decrement` only), and optionally `moreActions` (the other verbs) and `identifier`. cmux shows the nodes as the pane's accessibility children (see [Accessibility](#accessibility)). |
+| `axElement` | `token` | A token for your view's accessibility element (base64), answering `axHost`. It must name an element of the process at your end of the socket, or cmux ignores it. |
+| `axFocus` | none | An assistive app focused one of your own elements. cmux gives the pane its keyboard and sends `focus`; not for a build in Preview, a pane that is not on screen or a helper with no `axElement`. Send it for an assistive app's request only. |
 | `title` | `text` | The tab's title. An empty string goes back to `ready.name`. |
 | `error` | `message`, `fatal` | cmux shows `message` in a banner over the pane. With `fatal` true, cmux ends the helper and shows the pane as crashed. |
 | `picture` | `id`, `png`, `scale` | Your view as a PNG (base64) at `scale` pixels per point, answering `snapshot`. Keep it under 3 MiB encoded (render smaller if needed): a line the peer cannot take within cmux's 4 MiB queue ends the connection. An empty `png` means none, and so does anything but a PNG no larger than the pane in pixels (see [Limits](#limits)). |
@@ -371,8 +374,35 @@ can move without telling the pane), so anything the helper opens on input lands 
 ## Accessibility
 
 VoiceOver, Codex Computer Use and any other accessibility client read the helper's controls inside cmux's window: the
-pane is an `AXGroup` with the identifier `cmux.remote-layer.pane`, and each node of `axTree` is an element in it with its
-role, label, value, identifier and place on screen. They need no setting, and nothing of the helper's own window.
+pane is an `AXGroup` with the identifier `cmux.remote-layer.pane`, and the controls are below it. They need no setting,
+and nothing of the helper's own window.
+
+### Your own elements
+
+What a client finds below the pane is the helper's own accessibility tree, not a copy. Going from the pane to its child,
+the client goes on in the helper's process, as it does in an app of its own: every role, attribute, action, custom
+action, text selection and notification the app has is there, and `AXParent` and `AXWindow` lead back to cmux's pane and
+window. Observe the process an element belongs to (`AXUIElementGetPid`): its notifications come from the helper.
+
+The SDK does this. Without it: on `axHost`, make elements of both tokens with AppKit's private
+`NSAccessibilityRemoteUIElement` (`initWithRemoteToken:`), set the window's on the pane's (`setWindowUIElement:`,
+`setTopLevelUIElement:`), answer the pane's as your view's `accessibilityParent`, call `setRemoteUIApp:` once, and answer
+`axElement` with `remoteTokenForLocalUIElement:` of your view. Your view must be an accessibility element, and answer
+`accessibilityHitTest:` for the whole view. cmux checks that the token is of your process and never calls it.
+
+- **Focus.** A client that sets `AXFocused` asks you, not cmux, and what it types next goes to cmux. Send `axFocus`, and
+  answer the client only once `focus` says the pane has the keyboard (the SDK waits 0.3 s at most).
+- **Text.** The SDK types a set `AXValue` over a text field's or view's text, so delegates and SwiftUI bindings hear of
+  it. AppKit alone only changes what the field shows.
+- **When cmux shows its copy instead.** A build in Preview, which a client may read and not act on; a helper that is not
+  responding, which would keep the client waiting; a helper without `axElement`; a macOS without the means. A client that
+  reads the pane makes cmux ping the helper, once a second at most, so a hang is found though no input is sent.
+
+Keep sending `axTree`: it is that copy, and what `cmux helper tree` prints.
+
+### The copy
+
+Each node of `axTree` is an element in the pane with its role, label, value, identifier and place on screen.
 
 - **Actions.** An element offers only the verbs its node lists. List a verb only where it does something: a client
   presses a text field that lists `press` instead of clicking it, and the field never gets the focus. Verbs past the

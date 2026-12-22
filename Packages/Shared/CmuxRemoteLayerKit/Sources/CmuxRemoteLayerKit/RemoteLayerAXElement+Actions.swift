@@ -82,18 +82,25 @@ extension RemoteLayerAXElement {
     /// element changes what the field shows but tells neither its delegate nor SwiftUI's binding. The field takes the
     /// helper's own focus, as it does when a person types in it; cmux's keyboard stays where it is.
     private func setText(_ text: String, in window: NSWindow) {
+        if !type(text, in: window) { _ = object.perform(#selector(NSAccessibilityProtocol.setAccessibilityValue(_:)), with: text) }
+    }
+
+    /// Types `text` over all of an AppKit text field's or view's text (SwiftUI's text fields are AppKit's). False, and
+    /// nothing done, for any other element.
+    func type(_ text: String, in window: NSWindow) -> Bool {
+        guard takesText else { return false }
         let editor: NSTextView
         if let field = view as? NSTextField {
             if field.currentEditor() == nil { window.makeFirstResponder(field) }
-            guard let typing = field.currentEditor() as? NSTextView else { return }
+            guard let typing = field.currentEditor() as? NSTextView else { return false }
             editor = typing
         } else if let view = view as? NSTextView {
             editor = view
         } else {
-            _ = object.perform(#selector(NSAccessibilityProtocol.setAccessibilityValue(_:)), with: text)
-            return
+            return false
         }
         if editor.hasMarkedText() { editor.unmarkText() }
         editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+        return true
     }
 }

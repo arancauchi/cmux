@@ -264,19 +264,3 @@ extension RemoteLayerSurface {
                        blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }
 }
-
-/// The helper window's content view: it tells the helper when anything inside laid out, so the text state and the
-/// accessibility tree follow the view without polling.
-final class RemoteLayerContentView: NSView {
-    var onChange: (() -> Void)?
-
-    override func layout() {
-        super.layout()
-        onChange?()
-    }
-
-    override func didAddSubview(_ subview: NSView) {
-        super.didAddSubview(subview)
-        onChange?()
-    }
-}
