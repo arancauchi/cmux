@@ -33,8 +33,10 @@ const readLine = async () => {
   if (next.done) throw new Error("the Swift side closed its end");
   return JSON.parse(next.value) as Record<string, unknown>;
 };
-const send = (object: unknown) => process.stdout.write(`\u0001MD ${JSON.stringify(object)}\n`);
-const log = (line: string) => process.stdout.write(`${line.replace(/\u0001/g, "")}\n`);
+// Every write resolves once the pipe took it: process.exit drops what a pipe has not taken yet.
+const write = (text: string) => new Promise<void>((done) => process.stdout.write(text, () => done()));
+const send = (object: unknown) => write(`\u0001MD ${JSON.stringify(object)}\n`);
+const log = (line: string) => write(`${line.replace(/\u0001/g, "")}\n`);
 
 const hello = await readLine();
 const marks = hello.marks as Marks;
@@ -43,7 +45,7 @@ await installDom();
 let ids = 0;
 const replay: Replay = async (request) => {
   ids += 1;
-  send({ op: "replay", id: ids, ...request });
+  await send({ op: "replay", id: ids, ...request });
   return (await readLine()) as unknown as Answer;
 };
 
@@ -72,7 +74,8 @@ for (const fixture of chats) {
     if (known) known.chats.push(fixture.name);
     else classes.set(sighting.cls, { ...sighting, chat: fixture.name, chats: [fixture.name], source: fixture.chat });
   }
-  log(`metal-diff: ${fixture.name}: ${fixture.records.length} records, ${sightings.length ? sightings.map((s) => s.cls).join("; ") : "same"}`);
+  await log(`metal-diff: ${fixture.name}: ${fixture.records.length} records, ${sightings.length} class(es), ${sightings.lags} one-record lag(s)`);
+  for (const s of sightings) await log(`metal-diff:   ${s.cls} @ step ${s.step} (${s.record}) ${s.layout}: ${s.message.split("\n")[0]}`);
 }
 
 /** The smallest chat that still shows `found`'s class: the first smaller chat that does, again, until none does. */
@@ -107,11 +110,11 @@ for (const found of classes.values()) {
   if (small) {
     report.push(`  minimal (${small.tries} tries): ${small.chat.turns.length} turn(s), ${records(small.chat).length} records, step ${small.sighting.step} (${small.sighting.record}) at ${small.sighting.layout}`);
     report.push(`    ${small.sighting.message}`);
-    log(`METALDIFF-MIN ${found.cls} ${JSON.stringify({ chat: { ...small.chat, name: found.cls } })}`);
+    await log(`METALDIFF-MIN ${found.cls} ${JSON.stringify({ chat: { ...small.chat, name: found.cls } })}`);
   }
 }
 const skipped = chats.length - checked;
 report.unshift(`metal-diff: ${checked} of ${chats.length} chat(s) checked${skipped ? ` (${skipped} left past the ${budget / 1000} s budget)` : ""}, ${classes.size} class(es) of difference`);
-for (const line of report) log(line);
-send({ op: "done", report: report.join("\n") });
+for (const line of report) await log(line);
+await send({ op: "done", report: report.join("\n") });
 process.exit(classes.size > 0 ? 1 : 0);

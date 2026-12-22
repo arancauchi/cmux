@@ -42,9 +42,10 @@ const describe = (entries: readonly Entry[], d: Difference) =>
 export async function check(
   records: readonly EventRecord[], sessionId: string, family: string, replay: Replay, marks: Marks,
   only?: (layout: Layout) => boolean, cold = true,
-): Promise<Sighting[]> {
+): Promise<Sighting[] & { lags: number }> {
   const react = await reactRun(records, sessionId, family);
   const found = new Map<string, Sighting>();
+  let lags = 0;
   const see = (sighting: Sighting) => {
     if (!found.has(sighting.cls)) found.set(sighting.cls, sighting);
   };
@@ -54,12 +55,25 @@ export async function check(
     const answer = await replay({ steps: records.map((record) => [frame(record)]), layouts, session: sessionId, harness: family });
     const items: MetalItem[] = [];
     const kinds = new Map<string, string>();
-    answer.layouts[0]?.steps.forEach((step, index) => {
+    const steps = answer.layouts[0]?.steps ?? [];
+    const differences = steps.map((step, index) => {
       items.splice(step.keep, items.length - step.keep, ...step.items);
       items.length = step.count;
       const metal = items.flatMap((item) => metalEntries(item, marks));
       for (const entry of metal) if (entry.id) kinds.set(entry.id, entry.k);
-      for (const d of compare(react.steps[index] ?? [], metal)) {
+      return compare(react.steps[index] ?? [], metal);
+    });
+    // A difference counts when it outlives its record: still there after the next one, or at the chat's end. One
+    // that the next record settles is one half drawing a record's change a record later (a footer at turn_end or
+    // at turn_result), counted apart.
+    const name = (d: Difference) => `${d.cls}|${d.react?.id ?? ""}|${d.metal?.id ?? ""}`;
+    differences.forEach((list, index) => {
+      const next = new Set((differences[index + 1] ?? []).map(name));
+      for (const d of list) {
+        if (index < differences.length - 1 && !next.has(name(d))) {
+          lags += 1;
+          continue;
+        }
         see({ cls: d.cls, step: index, record: recordName(records[index]), layout: layouts[0]!.name, message: describe(react.steps[index] ?? [], d) });
       }
     });
@@ -86,7 +100,7 @@ export async function check(
         message: `${fault.what}: item ${fault.item} block ${fault.block}: ${fault.detail}` });
     }
   }
-  return [...found.values()];
+  return Object.assign([...found.values()], { lags });
 }
 
 /** The layouts a class needs to show again: a geometry class at the layout it showed at, the rest at the first. */

@@ -140,9 +140,10 @@ const opened = (node: Element | null | undefined) => node?.getAttribute("aria-ex
 function entriesOf(row: Row, host: Element): Entry[] {
   const id = row.id;
   switch (row.kind) {
-    // Live chrome: the model's thinking line, timed by the wall clock.
+    // Live chrome: the model's thinking line, timed by the wall clock, and the typing dots.
     case "thinking-live":
     case "thinking":
+    case "typing":
       return [];
     case "worked": {
       if (row.turnPhase === "running") return [];
@@ -151,7 +152,11 @@ function entriesOf(row: Row, host: Element): Entry[] {
     }
     case "user": {
       const images = Array.isArray(row.images) ? row.images.length : 0;
-      if (row.incoming) return [{ k: "received", text: textOf(host.querySelector(".cv-received__preview, .cv-agentmsg__preview") ?? host), id }];
+      if (row.incoming) {
+        const from = textOf(host.querySelector(".cv-received__from"));
+        const preview = textOf(host.querySelector(".cv-received__preview, .cv-agentmsg__preview") ?? host);
+        return [{ k: "received", text: `${from} ${preview}`, id }];
+      }
       const text = textOf(host.querySelector(".cv-user__text") ?? host);
       return [{ k: "prompt", text, id }, ...Array.from({ length: images }, (): Entry => ({ k: "image", text: "", id }))];
     }

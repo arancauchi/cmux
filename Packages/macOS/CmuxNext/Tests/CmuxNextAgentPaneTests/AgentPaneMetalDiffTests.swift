@@ -152,7 +152,7 @@ enum MetalDiff {
 }
 
 /// What a frame must hold whatever it draws: blocks placed one under the next at their laid-out heights, each
-/// block's ink inside its height, no band past the presenter's largest room with nothing drawn between two drawn
+/// block's text baselines and shapes inside its height, no band past the presenter's largest room with nothing drawn between two drawn
 /// blocks, and the viewport's foot covered while it follows the bottom.
 enum MetalDiffGeometry {
     /// The presenter's largest room between two rows (MacAgentPanePresenter `gapAbove`: 32, a turn another agent
@@ -180,9 +180,14 @@ enum MetalDiffGeometry {
             if position + 1 < visible.count, abs(visible[position + 1].y - shown.y - slot) > pixel {
                 fault("placement", shown.index, "next block \(fmt(visible[position + 1].y - shown.y)) pt under, its slot \(fmt(slot))")
             }
+            // Text past its block: a line's baseline outside 0...height draws over the next block's.
+            let baselines = laid.lines.filter { $0.range.length > 0 }.map { Double($0.origin.y) }
+            if let low = baselines.min(), let high = baselines.max(), low < -0.5 || high > height + 0.5 {
+                fault("overflow", shown.index, "text baselines \(fmt(low))...\(fmt(high)) in a \(fmt(height)) pt block")
+            }
             guard let ink = ink(laid) else { continue }
-            if ink.top < -0.5 || ink.bottom > height + 0.5 {
-                fault("overflow", shown.index, "ink \(fmt(ink.top))...\(fmt(ink.bottom)) in a \(fmt(height)) pt block")
+            if let shapes = ink.shapes, shapes.top < -0.5 || shapes.bottom > height + 0.5 {
+                fault("spill", shown.index, "rectangles, icons or picture \(fmt(shapes.top))...\(fmt(shapes.bottom)) in a \(fmt(height)) pt block")
             }
             if let last = lastInk, shown.y + ink.top - last.bottom > room {
                 fault("blank", shown.index, "\(fmt(shown.y + ink.top - last.bottom)) pt with nothing drawn over it")
@@ -199,17 +204,18 @@ enum MetalDiffGeometry {
         return out
     }
 
-    /// The vertical extent of what `laid` draws: its lines, rectangles, icons, picture and glyphs (a baseline's ink
-    /// from about 9 above it to 3 below), nil when it draws nothing.
-    static func ink(_ laid: LaidBlock) -> (top: Double, bottom: Double)? {
+    /// The vertical extent of what `laid` draws (its text lines, rectangles, icons and picture), and of the shapes
+    /// alone; nil when it draws nothing.
+    static func ink(_ laid: LaidBlock) -> (top: Double, bottom: Double, shapes: (top: Double, bottom: Double)?)? {
         var top = Double.infinity, bottom = -Double.infinity
         func take(_ low: Double, _ high: Double) { top = min(top, low); bottom = max(bottom, high) }
-        for line in laid.lines where line.range.length > 0 { take(Double(line.top), Double(line.bottom)) }
         for rect in laid.rects where rect.rect.height > 0 && rect.rect.width > 0 { take(Double(rect.rect.minY), Double(rect.rect.maxY)) }
         for icon in laid.icons { take(Double(icon.rect.minY), Double(icon.rect.maxY)) }
         if let frame = laid.imageFrame { take(Double(frame.minY), Double(frame.maxY)) }
-        for glyph in laid.glyphs { take(Double(glyph.y) - 9, Double(glyph.y) + 3) }
-        return top <= bottom ? (top, bottom) : nil
+        let shapes: (top: Double, bottom: Double)? = top <= bottom ? (top, bottom) : nil
+        for line in laid.lines where line.range.length > 0 { take(Double(line.top), Double(line.bottom)) }
+        if top > bottom, !laid.glyphs.isEmpty { take(0, Double(laid.height)) }
+        return top <= bottom ? (top, bottom, shapes) : nil
     }
 
     static func fmt(_ value: Double) -> String { String(format: "%.1f", value) }

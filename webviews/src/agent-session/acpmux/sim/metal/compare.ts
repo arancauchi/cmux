@@ -48,7 +48,10 @@ export function metalEntries(item: MetalItem, marks: Marks): Entry[] {
   if (/^(Worked for|Failed after|Stopped after) /.test(plain)) return [{ k: "fold", text: digitsOut(plain), open, id }];
   if (item.role === 0) {
     if (kind === "image") return [{ k: "image", text: "", id }];
-    return [{ k: "prompt", text: item.text, id }];
+    // What the bubble draws (its markdown rendered), without the timestamp line a dated prompt draws over it.
+    const date = title.startsWith(marks.date) ? title.slice(marks.date.length) : "";
+    const drawn = date && item.drawn.startsWith(date) ? item.drawn.slice(date.length) : item.drawn;
+    return [{ k: "prompt", text: drawn || item.text, id }];
   }
   if (kind === "text") return [{ k: title.startsWith(marks.message) ? "received-body" : "reply", text: item.drawn, id }];
   if (kind === "thought") return [{ k: "thought", text: item.text, id }];

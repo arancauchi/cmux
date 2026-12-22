@@ -46,6 +46,10 @@ The driver (`check.ts`) takes one chat at a time:
    - `order <kind>`: the row is there, at another place;
    - `geometry <fault> <kind>`;
    - a `cold` prefix for the cold page.
+   A difference between rows counts when it outlives its record: it is still there after the next record, or
+   it is at the chat's end. One that the next record settles is one half drawing a change a record later (React
+   draws a turn's footer at `turn_end`, the Metal half at `turn_result`). Those are counted as lags and logged,
+   not failed.
 5. **Shrink.** Each class is shrunk with `streams.ts` `shrinks`, at only the layout it showed at, until no smaller
    chat shows it.
 
@@ -56,7 +60,8 @@ Checked on every frame:
 - `overlap` or `gap`: a block's slot in the height index is not its laid-out height, so the next block draws over
   it or a band opens;
 - `placement`: the next block is not one slot under;
-- `overflow`: ink past the block's height;
+- `overflow`: a text line's baseline outside the block's height (text drawn over the next block);
+- `spill`: a rectangle, icon or picture outside the block's height;
 - `blank`: more than 96 pt with no ink between two inked blocks (the presenter's largest gap is about 65);
 - `foot`: following the bottom, but the blocks end above the viewport's foot.
 
@@ -64,7 +69,8 @@ Checked on every frame:
 
 Left out on purpose:
 
-- live chrome: React's `thinking-live` row and its running "Working for" header (the Metal side draws neither);
+- live chrome: React's `thinking-live`, `thinking` and `typing` rows and its running "Working for" header (the
+  Metal side draws none of them);
 - rows inside a closed fold;
 - Metal items that draw nothing.
 
